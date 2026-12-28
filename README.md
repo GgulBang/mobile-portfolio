@@ -1,8 +1,12 @@
 # モバイルアプリの開発記録
 
-大学で5人のチームを組み、運転記録アプリ [DriveMate](#drivemate) を開発しました。私は車載機器から届く記録の受信・保存、採点処理、レポート画面を担当しました。最初に Java で Android 版を作り、その後 Swift と SwiftUI で iOS に移植しました。
+大学で5人のチームを組み、運転記録アプリ [DriveMate](#drivemate) を開発しました。私は車載機器から届く記録の受信・保存、採点処理、レポート画面を担当しました。まず Java で Android 版を作り、2026年11月から Swift と SwiftUI で iOS への移植を進めました。
 
 個人では、二人で使う記念日カレンダー [Duri](#duri) と、同じ写真でフィルムの色合いを見比べられるカメラアプリ [Yeoun](#yeoun) を作っています。
+
+**主な言語の使用歴**（2026年12月時点、大学の授業を含む）
+
+Swift 約1年（macOS・iOS）、Java 約3年、C++ 約3年、Python 約1年、C言語 約6か月
 
 **そのほかの開発記録**　[動画処理（macOS）](docs/video.md)　·　[語学アプリ（Android）](docs/study.md)　·　[メール（Windows）](docs/mail.md)
 
