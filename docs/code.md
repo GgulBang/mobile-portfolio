@@ -2,15 +2,44 @@
 
 # モバイルアプリのコード例
 
-[DriveMate の再送テスト](#drivemate)　·　[Duri のウォッチ連携](#duri)　·　[Yeoun の先読み処理](#yeoun)
+[DriveMate の履歴更新と再送テスト](#drivemate)　·　[Duri のウィジェットと Apple Watch 連携](#duri)　·　[Yeoun の画像の先読み](#yeoun)
 
-3つのアプリから、実装とテストの一部を抜粋しました。空白を整え、コメントと一部のテスト手順を省いています。
+3つのアプリから、実装とテストを抜粋しました。読みやすいように字下げをそろえ、コメントとテスト手順の一部を省いています。
 
 ## DriveMate
 
-**同じ運転記録が2回届いたら**　Swift / XCTest
+### 運転記録を削除したら、採点結果も消す
 
-車載機器に保存完了の応答（ACK）が届かないと、同じ記録が再送されます。2回目も機器には保存済みだと伝える必要がありますが、アプリ側で同じ運転を採点し直す必要はありません。
+iOS 版では、通常の同期で変更のあった運転だけを SQLite から読み直します。ここで気をつけたのが、記録を削除したときの処理です。削除した記録は検索結果に含まれないので、取得した分を上書きするだけでは古い点数が残ります。
+
+`HistoryUpdate.swift` では、更新対象のキーを `keys` にまとめています。まず対応する採点結果を `reports` から取り除き、読み直した分だけを戻します。`keys` が `nil` のときは全件を入れ替えます。
+
+```swift
+public func applying(to current: [Trip], reports: inout [String: DriveReport]) -> [Trip] {
+    guard let keys else {
+        reports = scores
+        return data
+    }
+    for key in keys { reports.removeValue(forKey: key) }
+    reports.merge(scores) { _, updated in updated }
+    var replacements = Dictionary(uniqueKeysWithValues: data.map { ($0.key, $0) })
+    var trips = current.compactMap { trip -> Trip? in
+        guard keys.contains(trip.key) else { return trip }
+        return replacements.removeValue(forKey: trip.key)
+    }
+    trips.append(contentsOf: data.filter { replacements[$0.key] != nil })
+    trips.sort { $0.startedAt > $1.startedAt }
+    return trips
+}
+```
+
+履歴の一覧では、更新対象のうち、読み直しても見つからなかった記録が `compactMap` で外れます。既存の記録を置き換えるたびに `replacements` から取り出しているので、最後に残るのは新しい運転記録だけです。
+
+XCTest では、運転記録 A と B を用意し、A に車線逸脱の記録を追加してから A を削除しました。追加後と削除後の一覧をそれぞれ全件取得の結果と照合し、削除後は B の採点結果だけが残ることも確認しました。
+
+### 同じ運転記録が2回届いたら
+
+車載機器に保存完了の応答（ACK）が届かないと、同じ記録が再送されます。2回目も機器には保存済みと伝え、アプリ側では履歴の更新を省きます。
 
 `StorageReliabilityTests.swift` では、メモリ上にテスト用のデータベースを作り、同じメッセージを続けて2回渡しました。
 
@@ -24,15 +53,35 @@ XCTAssertFalse(second.changed)
 XCTAssertEqual(second.ack, first.ack)
 ```
 
-最後の2行で、2回目は履歴の変更を示す `changed` が `false` になり、機器に返す ACK は初回と同じになることを確認しています。
+初回だけ `changed` が `true` になり、機器に返す ACK は2回とも同じになることを確認しています。
 
 [受信から採点までの流れと、運転記録96件を使った Android 版との比較](drivemate.md)
 
 ## Duri
 
-**時計との接続が切れている間に共有をオフにしたら**　Swift / WatchConnectivity
+SwiftUI と WidgetKit を使った iPhone 用ウィジェットと、WatchConnectivity を使った Apple Watch 連携の試作です。
 
-接続が戻ったとき、古い予定をそのまま送ると、共有をやめたはずの誕生日が Apple Watch に表示されてしまいます。そこで、iPhone 側に残すのは最新のデータ1件だけにしました。共有をオフにすると、予定の代わりに「共有オフ」の設定を保存します。
+### 日付が変わる前に、翌日以降の表示も用意しておく
+
+`DuriWidget.swift` では、設定したタイムゾーンに合わせて、今日から14日先までの表示を用意します。次の更新の目安は `getTimeline` で決めています。
+
+```swift
+func getTimeline(in context: Context, completion: @escaping (Timeline<DuriEntry>) -> Void) {
+    let now = Date()
+    guard let list = Projection.load()?.entries(from: now), !list.isEmpty else {
+        completion(Timeline(entries: [.empty(now)], policy: .never))
+        return
+    }
+    let renewal = list.dropFirst(7).first?.date ?? now.addingTimeInterval(86400)
+    completion(Timeline(entries: list, policy: .after(renewal)))
+}
+```
+
+`dropFirst(7).first` で8件目の日時を取り出し、次の更新の目安にしています。WidgetKit の更新が遅れても、用意しておいた残りの日の表示を使えるようにするためです。表示データが1〜7件の場合は、24時間後を目安にします。
+
+### 時計との接続が切れている間に、共有をオフにしたら
+
+例えば、時計とつながっていない間に誕生日の共有をオフにしたとします。次につながったときに古い予定を送らないよう、iPhone 側では送信用のデータを最新の1件だけに絞り、共有をオフにした時点でその設定に置き換えます。
 
 `WatchPublisher.swift` の `flush` は、セッションの状態を確かめてから、保存してある最新のデータを読み直します。
 
@@ -51,17 +100,15 @@ private func flush(_ session: WCSession) -> Bool {
 }
 ```
 
-すでに同じ内容が設定されていれば、更新を省いて `true` を返します。この戻り値だけでは、時計がデータを受け取ったかどうかまでは分かりません。
-
-*Apple Watch との連携は試作段階です。Swift の構文とプロジェクトの設定を確認しました。Xcode でのビルドと実機での通信確認はこれからです。*
+`true` は、iPhone 側で最新の内容が設定されていることを表します。すでに同じ内容なら `updateApplicationContext` の呼び出しを省きます。
 
 [時計に送る情報の選び方と Wear OS での確認内容](duri.md)
 
 ## Yeoun
 
-**フィルムの一覧を1枚分だけスクロールしたら**　Java / Android
+### フィルムの一覧を1枚分だけスクロールしたら
 
-横一列のフィルム一覧では、画面に見えている見本に加えて左右に2枚ずつ先読みします。スクロールのたびに同じ画像を要求せずに済むよう、読み込み範囲に入ったカードと外れたカードにだけ通知します。
+横一列のフィルム一覧では、画面に見える分に加えて、左右に2枚ずつ先読みします。同じ画像を繰り返し要求せずに済むよう、読み込み範囲に入ったカードと外れたカードにだけ通知します。
 
 `MainActivity.java` の `setFilmWindow` では、前の範囲を `[firstWarm, endWarm)`、新しい範囲を `[first, end)` として扱います。
 
@@ -81,6 +128,4 @@ private void setFilmWindow(int first, int end) {
 
 例えば、読み込み範囲が1〜7枚目から2〜8枚目に変わると、1枚目を読み込み待ちのリストから外します。8枚目の画像はキャッシュを調べ、見つからなければ作成を依頼します。2〜7枚目には通知しません。
 
-キャッシュの上限も見直したところ、メモリ使用量は減りましたが、低メモリ端末を想定したテストでは描画の遅れが増えました。
-
-[メモリ使用量とスクロール中の描画の遅れを比較した結果](yeoun.md)
+[キャッシュの上限と、メモリ使用量・遅延フレーム率の測定結果](yeoun.md)
