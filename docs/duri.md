@@ -46,6 +46,8 @@
 - **Android と Wear OS**　Flutter の `MethodChannel` を通して Kotlin 側に最新の表示データを渡しておきます。WorkManager のワーカーは再送の直前にそのデータを読み直します。共有をオフにしていれば、時計にはその設定だけを送ります。
 - **iPhone と Apple Watch**　最新の状態を一つだけ保存し、送信時に読み直して WatchConnectivity で渡す処理を Swift で試作しました。
 
+[Apple Watch に送る直前にデータを読み直すコードを見る（Swift）](code.md#duri)
+
 ### アプリに戻ったとき、再計算を省ける条件
 
 1.8 では、別のアプリを少し見て戻っただけでも、ウィジェット、時計、通知に使うデータを毎回作り直していました。
